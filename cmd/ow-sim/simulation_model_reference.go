@@ -233,12 +233,16 @@ func (mr *modelReference) GetGeneration(i int) (*modelGeneration, error) {
 		sameFile := inputRef.Filename == paramRef.Filename && paramRef.Filename == stateRef.Filename
 		if sameFile {
 			err = io.WithReadFile(paramRef.Filename, func(f *hdf5.File) error {
+				// Stored inputs that cannot be read (e.g. compressed with a
+				// filter this libhdf5 lacks) must fail the run: falling back
+				// to zeros would run the model silently on no inputs.
 				if mr.hasInputs {
 					inputs, err := inputRef.LoadFromFile(f)
-					if err == nil {
-						gen.Inputs = inputs.(data.ND3[float64])
-						mr.SimLength = inputs.Len(sim.DIMI_TIMESTEP)
+					if err != nil {
+						return prefix("loading inputs: ", err)
 					}
+					gen.Inputs = inputs.(data.ND3[float64])
+					mr.SimLength = inputs.Len(sim.DIMI_TIMESTEP)
 				}
 				if gen.Inputs == nil {
 					gen.Inputs = data.NewArray3D[float64](gen.Count, len(gen.Model.Description().Inputs), mr.SimLength)
@@ -266,16 +270,15 @@ func (mr *modelReference) GetGeneration(i int) (*modelGeneration, error) {
 			}
 		} else {
 			// Rare case: data spread across multiple files.
-			inputsLoaded := false
 			if mr.hasInputs {
 				inputs, loadErr := inputRef.Load()
-				if loadErr == nil {
-					gen.Inputs = inputs.(data.ND3[float64])
-					mr.SimLength = inputs.Len(sim.DIMI_TIMESTEP)
-					inputsLoaded = true
+				if loadErr != nil {
+					return nil, prefix("loading inputs: ", loadErr)
 				}
+				gen.Inputs = inputs.(data.ND3[float64])
+				mr.SimLength = inputs.Len(sim.DIMI_TIMESTEP)
 			}
-			if !inputsLoaded {
+			if gen.Inputs == nil {
 				gen.Inputs = data.NewArray3D[float64](gen.Count, len(gen.Model.Description().Inputs), mr.SimLength)
 			}
 

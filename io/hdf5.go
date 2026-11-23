@@ -66,8 +66,19 @@ func (h H5Ref[T]) loadFromOpenFile(f *hdf5.File) (data.ND[T], error) {
 	shape := conv.UintsToInts(dims)
 	result := data.NewArray[T](shape)
 	impl := result.Unroll()
-	ds.Read(&impl)
+	if err := ds.Read(&impl); err != nil {
+		return nil, readError(h.Dataset, h.Filename, err)
+	}
 	return result, nil
+}
+
+// readError describes a failed dataset read. libhdf5 reports no reason, and the
+// usual one is a compression filter it cannot decode (h5py's lzf, or deflate
+// on a build without zlib).
+func readError(dataset, filename string, err error) error {
+	return prefix("Cannot read "+dataset+" from "+filename+
+		" (if it is compressed, its compression filter may not be available to this libhdf5; "+
+		"deflate/gzip is the portable choice): ", err)
 }
 
 func (h H5Ref[T]) loadSubset(ds *hdf5.Dataset) (data.ND[T], error) {
@@ -102,8 +113,10 @@ func (h H5Ref[T]) loadSubset(ds *hdf5.Dataset) (data.ND[T], error) {
 
 	result := data.NewArray[T](shape)
 	impl := result.Unroll()
-	err = ds.ReadSubset(&impl, memSpace, filespace)
-	return result, err
+	if err = ds.ReadSubset(&impl, memSpace, filespace); err != nil {
+		return nil, readError(h.Dataset, h.Filename, err)
+	}
+	return result, nil
 }
 
 func (h H5Ref[T]) Write(data data.ND[T]) error {
