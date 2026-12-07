@@ -24,6 +24,12 @@ const (
 	// slightly outside its convergence tolerance, and that on its own is not
 	// a problem worth telling anyone about.
 	REPORTABLE_REL_ERROR_RELEASE_RATE = 1e-2
+	// Tolerances on the surface area used for rainfall and evaporation over a
+	// sub-timestep. The area is taken at the mid-point volume of an estimate;
+	// when the estimate is revised the area must not move by more than this,
+	// relatively, or the change in rainfall/evaporation volume must be small.
+	ALLOWED_REL_ERROR_AREA               = 1e-3
+	ALLOWED_ABS_ERROR_ATMOSPHERIC_VOLUME = 1.0 // m^3 per sub-timestep
 )
 
 /* OW-SPEC
@@ -68,6 +74,7 @@ Storage:
 		subtimestepBudget: '[warning] sub-timestep budget exhausted: {0} sub-timesteps used against a budget of {1}'
 		notANumber: '[error] computation produced a value that is not a number (volume {0} m^3, inflow {1}, demand {2} m^3.s^-1)'
 		volumeClamped: '[error] storage volume went negative ({0} m^3) and was clamped to zero'
+		volumeAboveLVA: '[warning] volume reached {0} m^3, above the top of the LVA table ({1} m^3): area and release held at the top row and the excess released immediately. Extend the LVA and release tables to cover this volume'
 	tags:
 		storage
 */
@@ -102,6 +109,17 @@ func abandonCell(from int, series ...[]float64) {
 
 // releaseRateDiscrepancyMatters reports whether the gap left when the solver
 // stops at the sub-timestep floor is big enough to affect the answer.
+// areasCloseEnough reports whether the area used for rainfall and evaporation
+// over a sub-timestep has settled: revising the volume estimate moved it by
+// little, either relatively or in the volume of water it accounts for.
+func areasCloseEnough(used, revised, netAtmosphericFluxDepthPerSecond, subtimestep float64) bool {
+	diff := math.Abs(revised - used)
+	if diff <= ALLOWED_REL_ERROR_AREA*math.Max(math.Abs(used), math.Abs(revised)) {
+		return true
+	}
+	return diff*math.Abs(netAtmosphericFluxDepthPerSecond)*subtimestep <= ALLOWED_ABS_ERROR_ATMOSPHERIC_VOLUME
+}
+
 func releaseRateDiscrepancyMatters(estimated, averaged float64) bool {
 	scale := math.Max(math.Abs(averaged), ESSENTIALLY_ZERO_RELEASE_RATE)
 	return math.Abs(estimated-averaged) > REPORTABLE_REL_ERROR_RELEASE_RATE*scale
@@ -192,6 +210,7 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 
 		outflowVolume := 0.0
 		releaseReported := false
+		peakVolumeAboveLVA := 0.0 // largest volume above the table this timestep (0 if none)
 
 		targetMinCap := targetMinimumCapacity[i]
 		targetMaxVol := volCurveMax - targetMinCap
@@ -321,7 +340,14 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 
 					testVol = volume + ((inflow-avgOutflow)+(netAtmosphericFluxDepthPerSecond*avgArea))*subtimestep
 					if testVol >= 0.0 {
-						if releaseRatesCloseEnough(estOutflow, avgOutflow) {
+						// Sub-steps are refined until both the release and the
+						// surface area (rainfall and evaporation) have settled.
+						// Without the area test, a near-empty storage with no
+						// release takes the whole day in one step, and rain that
+						// grows the area through the day is under-counted.
+						revisedArea := cappedPiecewise((testVol+volume)/2.0, areas)
+						if releaseRatesCloseEnough(estOutflow, avgOutflow) &&
+							areasCloseEnough(avgArea, revisedArea, netAtmosphericFluxDepthPerSecond, subtimestep) {
 							break
 						}
 
@@ -360,6 +386,7 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 			}
 
 			if volume > volCurveMax {
+				peakVolumeAboveLVA = math.Max(peakVolumeAboveLVA, volume)
 				overTopRatio := volume / volCurveMax
 				excessOutflow := math.Max((overTopRatio*maxSpill)-avgOutflow, 0.0)
 				excessOutflowVolume := excessOutflow * subtimestep
@@ -369,6 +396,10 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 			}
 
 			timeRemaining -= subtimestep
+		}
+
+		if peakVolumeAboveLVA > 0 {
+			rep.Warn2(StorageReportVolumeAboveLVA, int32(i), peakVolumeAboveLVA, volCurveMax)
 		}
 
 		if nSubtimeSteps > MAX_SUBTIMESTEPS && !budgetReported {

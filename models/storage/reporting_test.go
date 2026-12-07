@@ -109,10 +109,19 @@ func TestReleaseNotConvergedIsReported(t *testing.T) {
 			[]float64{0, 5, 10}, []float64{0, 1e5, 1.01e5}, []float64{1e4, 5e4, 1e5},
 			[]float64{0, 0, 0}, []float64{0, 0, 5000}, 50, 1)
 
-		require.Equal(t, 1, rs.Len(), "should report on the one day it crosses")
-		assert.EqualValues(t, StorageReportReleaseNotConverged, rs.Codes[0])
-		assert.EqualValues(t, sim.SevWarning, rs.Severities[0])
-		assert.GreaterOrEqual(t, rs.Timesteps[0], int32(0), "a timestep event must carry its timestep")
+		// This storage also runs above its (tiny) table, which is reported separately.
+		assert.NotZero(t, rs.Counts[StorageReportVolumeAboveLVA])
+
+		var releaseReports []int
+		for i := 0; i < rs.Len(); i++ {
+			if rs.Codes[i] == StorageReportReleaseNotConverged {
+				releaseReports = append(releaseReports, i)
+			}
+		}
+		require.Len(t, releaseReports, 1, "should report on the one day it crosses")
+		r := releaseReports[0]
+		assert.EqualValues(t, sim.SevWarning, rs.Severities[r])
+		assert.GreaterOrEqual(t, rs.Timesteps[r], int32(0), "a timestep event must carry its timestep")
 	})
 
 	t.Run("storage sitting on a discontinuity", func(t *testing.T) {
@@ -126,6 +135,31 @@ func TestReleaseNotConvergedIsReported(t *testing.T) {
 		assert.EqualValues(t, 50, counts, "counts stay complete for a condition that fires daily")
 		assert.EqualValues(t, 50, rs.Len(), "and the detail cap here is high enough to keep them all")
 	})
+}
+
+// A volume above the top of the LVA table means the storage is outside its
+// curves (area and release are held at the top row and the excess is released
+// immediately), so the configured tables are not high enough for this flood.
+func TestVolumeAboveLVAIsReported(t *testing.T) {
+	levels, volumes, areas, minRelease, maxRelease := workingCurve()
+	const n = 10
+	// 500 m^3.s^-1 is 43 GL a day against a 2 GL table and a 50 m^3.s^-1 spillway.
+	rs, _ := runStorage(n, 3, levels, volumes, areas, minRelease, maxRelease, 500, 1)
+
+	counts := rs.Counts[StorageReportVolumeAboveLVA]
+	assert.EqualValues(t, n, counts, "every day of the flood is above the table")
+
+	seen := map[int32]bool{}
+	for i := 0; i < rs.Len(); i++ {
+		if rs.Codes[i] != StorageReportVolumeAboveLVA {
+			continue
+		}
+		assert.EqualValues(t, sim.SevWarning, rs.Severities[i])
+		assert.False(t, seen[rs.Timesteps[i]], "timestep %d reported more than once", rs.Timesteps[i])
+		seen[rs.Timesteps[i]] = true
+		assert.Greater(t, rs.Args[i*sim.MaxReportArgs], 2e6, "reports the peak volume reached, above the table")
+		assert.Equal(t, 2e6, rs.Args[i*sim.MaxReportArgs+1], "reports the top of the LVA table")
+	}
 }
 
 // At most one report per timestep, however many sub-timesteps a day needs.
