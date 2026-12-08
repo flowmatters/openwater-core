@@ -38,6 +38,13 @@ else
 fi
 go build -ldflags "$LDFLAGS" -buildmode=c-shared -o libopenwater.$LIB_EXT ./libopenwater
 mkdir -p ../bin
-cp libopenwater.* ../bin
+# Copy to a temporary name and rename into place. Overwriting the library in
+# place (plain cp) changes the file under any process that has it loaded
+# (e.g. Python via ctypes), which then crashes; a rename leaves running
+# processes with the old file and gives new ones the new library.
+for f in libopenwater.*; do
+  cp "$f" "../bin/$f.tmp.$$"
+  mv -f "../bin/$f.tmp.$$" "../bin/$f"
+done
 
 ls -lh
