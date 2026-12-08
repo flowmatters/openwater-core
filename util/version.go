@@ -14,7 +14,7 @@ import (
 const (
 	VersionMajor  = 1
 	VersionMinor  = 0
-	VersionPatch  = 3
+	VersionPatch  = 4
 	VersionBranch = "" // Empty for main branch, e.g., "exp-nutrient" for experimental
 )
 
