@@ -85,14 +85,9 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 		totalConstsituentLoad := storedMass + incomingMassNow
 
 		pointSourceLoad_kg := 0.0
-		//Convert annual load to daily, if there's a stream volume to put it in
-		//This is important, or else internal E2 stuff will throw a double infinity
-		//when creating a concentration from a non-zero mass in a zero volume
-		//which is a NaN
-		//Probably should work off Lateralinflow, but this safer for now
-
-		//if (ConstituentOutput.StoredMass > 0)
-		if reachVolumeNow > 0 {
+		// Added whenever water is in or passing through the reach (Source only adds it when
+		// the reach holds water at the end of the step, a guard openwater does not need).
+		if reachVolumeNow > 0 || outflowNow > 0 {
 			pointSourceLoad_kg = pointSourcePerSecond
 		}
 
