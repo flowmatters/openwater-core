@@ -43,12 +43,11 @@ InstreamDissolvedNutrientDecay:
 		sediment transport
 */
 
-// Ideally we'd separate out parameters from flags.
+// TODO: doDecay switches between two quite different models (lumped routing with a point
+// source, and the Source in-stream decay). Consider splitting them when the decay branch is
+// rewritten.
 
-// Can I parameterise this WITHOUT the boolean DoDecay?
-// Is the theLinkIsLumpedFlowRouting necessary??? assumed if we are using this model?
-// Can we take out the point source logic?
-
+// Port of SedNet_InStream_DissolvedNut_Model.runTimeStep.
 func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachVolume, outflow, floodplainDepositionFraction []float64,
 	storedMass float64,
 	doDecay, pointSourceLoad, linkHeight, linkWidth, linkLength, uptakeVelocity, durationInSeconds float64,
@@ -76,11 +75,6 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 		incomingMassLateralNow := incomingMassLateral[i]
 		outflowNow := outflow[i]
 
-		// RiverSystem.Link theLink = (Link)Link;
-
-		//DivisionConstituentOutput divisionConstituents = divisionConstituents;
-		//ConstituentOutput divisionConstituents = Division.ConstituentOutputs.Get(Constituent);
-		//double totalConstsituentLoad = ConstituentOutput.DownstreamFlowMass + ConstituentOutput.StoredMass;
 		incomingMassNow := incomingMassUpstreamNow + incomingMassLateralNow
 		totalConstsituentLoad := storedMass + incomingMassNow
 
@@ -91,25 +85,12 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 			pointSourceLoad_kg = pointSourcePerSecond
 		}
 
-		//Need to grab this to separate existiing ConstituentStorage from included Inflows, as Inflows are added by Flow Routing
-		//double constituentStoragePriorToInflows = ConstituentStorage - GetTotalIncomingLoad;
-
+		// Mass stored in the reach before this step's inflows were added.
 		constituentStoragePriorToInflows := totalConstsituentLoad - incomingMassNow
 
 		totalConstsituentLoad += pointSourceLoad_kg
 
-		////this.Link.Storage.Constituents[this.Constituent].Amount = totalConstsituentLoad;
-		//ConstituentOutput.StoredMass = totalConstsituentLoad;
-		////ConstituentStorage = totalConstsituentLoad;
-
-		////this.Link.Storage.Constituents[this.Constituent].Amount += DailyPointSourceLoad_kg;
-		//ConstituentOutput.StoredMass += DailyPointSourceLoad_kg;
-		////ConstituentStorage += DailyPointSourceLoad_kg;
-
-		////double loadOut = this.Link.Storage.Constituents[this.Constituent].Amount;
-		//double loadOut = ConstituentOutput.StoredMass;
 		loadOut := constituentStoragePriorToInflows
-		////double loadOut = ConstituentStorage;
 
 		waterDepth := 0.0
 
@@ -131,7 +112,7 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 		//Assuming that geometries dont change and velocity is constant for the day
 
 		flowVelocity := 0.0
-		outflowRate := outflowNow // / durationInSeconds
+		outflowRate := outflowNow
 
 		if crossAreaSection_m2 > 0 {
 			if outflowRate > 0 {
@@ -152,26 +133,14 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 		effectiveDecayCoefficient = math.Exp(-1 * decayCoefficient * timeStepInDays)
 
 		DailyLateralLoad_Kg_per_s := incomingMassLateralNow + pointSourceLoad_kg
-		//DailyFromAboveLoad_Kg_per_Day := UpstreamFlowMass
 
-		//Include amount in link prior to adding inflows
-		//Changed as now ConstituentStorage is updated to include Inflows during water routing
-		//double allAvailConstit = GetTotalLoad();
-
-		//double allAvailConstit = this.Link.Storage.Constituents[this.Constituent].Amount;
+		// Everything available this step: prior storage, inflows and point source.
 		allAvailConstit := totalConstsituentLoad
-		//double allAvailConstit = ConstituentStorage;
 
 		if effectiveDecayCoefficient <= 0 {
-			//loadOut = allAvailConstit;
-
-			//ToolsModel.setLinkSourceSinkModelStorageAndOutflow(this, ConstituentOutput, this.Constituent, loadOut);
-			////SetStorageAndOutflow(loadOut);
-
 			loadDownstream[i] = totalConstsituentLoad
 
 			dailyDecayedConstituentLoad = 0
-			//ConstituentStorage = 0;
 		} else if travelTimeInSeconds <= durationInSeconds {
 			//All constituent is subject to decay AND leaves the link
 
@@ -179,33 +148,14 @@ func instreamDissolvedNutrient(incomingMassUpstream, incomingMassLateral, reachV
 			dailyDecayedConstituentLoad = allAvailConstit - loadOut
 
 			loadDownstream[i] = allAvailConstit - dailyDecayedConstituentLoad
-			////this.Link.Storage.Constituents[this.Constituent].Amount = 0;
-			//ConstituentOutput.StoredMass = 0;
-			//ConstituentOutput.DownstreamFlowMass = loadOut / _timeStepInSeconds;
-			////this.Link.Outflow.LoadPerSecond.Constituents[this.Constituent].Amount = loadOut / _timeStepInSeconds;
 
-			////ConstituentOutflow = loadOut/_timeStepInSeconds;
-			////ConstituentStorage = 0;
-
-		} else { //travelTimeInSeconds > theTimeStepInSeconds
-			//This calculates some load in ConstituentStorage and a specific ConstituentOutflow rate as well
-			//which is acknowledged in the Dyn SedNet spec document
-			//This is contradictory to all other Dyn SedNet stream models
-			//where all ConstituentStorage and ConstituentOutflow is apportioned by concentration
+		} else { //travelTimeInSeconds > durationInSeconds
+			// In Source, this case leaves some load in storage and sets a specific outflow rate,
+			// which the Dynamic SedNet spec document acknowledges is contradictory to all other
+			// Dynamic SedNet stream models, where storage and outflow are apportioned by concentration.
+			// The storage part of the Source calculation is not ported here.
 
 			loadOut = (DailyLateralLoad_Kg_per_s + constituentStoragePriorToInflows) * (durationInSeconds / travelTimeInSeconds) * effectiveDecayCoefficient
-
-			//timeFraction := (travelTimeInSeconds - durationInSeconds) / travelTimeInSeconds
-
-			////ConstituentOutflow = loadOut / _timeStepInSeconds;
-			////ConstituentStorage = ((DailyLateralLoad_Kg_per_Day + constituentStoragePriorToInflows) * timeFraction + DailyFromAboveLoad_Kg_per_Day) * effectiveDecayCoefficient;
-
-			////this.Link.Storage.Constituents[this.Constituent].Amount = ((DailyLateralLoad_Kg_per_Day + constituentStoragePriorToInflows) * timeFraction + DailyFromAboveLoad_Kg_per_Day) * effectiveDecayCoefficient;
-			////this.Link.Outflow.LoadPerSecond.Constituents[this.Constituent].Amount = loadOut / _timeStepInSeconds;
-			//ConstituentOutput.StoredMass = ((DailyLateralLoad_Kg_per_Day + constituentStoragePriorToInflows) * timeFraction + DailyFromAboveLoad_Kg_per_Day) * effectiveDecayCoefficient;
-			//ConstituentOutput.DownstreamFlowMass = loadOut / _timeStepInSeconds;
-
-			//dailyDecayedConstituentLoad = allAvailConstit - ConstituentStorage - loadOut;
 
 			dailyDecayedConstituentLoad = allAvailConstit - loadOut
 

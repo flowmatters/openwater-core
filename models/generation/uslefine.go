@@ -58,6 +58,9 @@ USLEFineSedimentGeneration:
 		sediment
 */
 
+// usleFine is a port of SedNet_USLE_Fine_Model.runTimeStep from the Dynamic
+// SedNet plugin. Fine USLE load goes to quickflow; slowflow carries the dry
+// weather concentration load.
 func usleFine(quickflow, slowflow, rainfall, klsc, klscFine, covOrCFact, dayOfYear []float64,
 	s, p, rainThreshold, alpha, beta, eta,
 	a1, a2, a3, dwc, avK, avLS, avFines, area, maxConc,
@@ -82,38 +85,18 @@ func usleFine(quickflow, slowflow, rainfall, klsc, klscFine, covOrCFact, dayOfYe
 		theKLSCval := klsc[day]
 		theKLSCClayval := klscFine[day]
 		useAvModel := false
-		//Use averaged data first if needed
+		// Use FU-averaged K, LS and fines in place of the KLSC inputs if needed
 		if useAvModel {
-			//double cFactor = CFact;
-			//if (cFactorDataType != Tools.ListBoxOptions.CoverAnalysisMethod.CFACTOR)
-			//{
-			//    cFactor = Tools.ToolsModel.cFactorFromCover(cFactorDataType, CFact);
-			//}
-
-			theKLSCval = avK * avLS * cFactor // cFactor;
+			theKLSCval = avK * avLS * cFactor
 			theKLSCClayval = theKLSCval * (avFines / 100)
 		}
-		//Must both have valid entries, indicating that they are being read from a valid TimeSeries in reflection
-		//else if (KLSC > 0 && KLSC_Clay > 0)
-		//{
-		//    theKLSCval = KLSC;
-		//    theKLSCClayval = KLSC_Clay;
-		//}
 
-		//This scanlon ToY term is used in GRASP, but they use DoY + 30 to 'peak' in mid Dec
-		//This implementation peaks in mid Jan
-		//Scanlan et al 1996. Run-off and soil movement on mid-slopes... Rangelands journal.
+		// Scanlan time-of-year term, as used in GRASP. GRASP uses DoY + 30 to peak
+		// in mid December; this implementation peaks in mid January.
+		// Scanlan et al. 1996. Run-off and soil movement on mid-slopes... Rangeland Journal.
 		scanlon_ToY_Term := math.Cos(2 * math.Pi * (doy - 15) / 365)
 
-		//Latest calibrations have yielded baseflow ratios of 95%+, so we need to consider all flows as 'runoff'
-		//		combinedRunoffM3perSec := qf + sf
-		// baseflowRat := 0.
-		// if combinedRunoffM3perSec > 0 {
-		// 	baseflowRat = sf / combinedRunoffM3perSec
-		// }
-
-		//Rob removed the check on quickflow here, as Cameron wants to access the
-		//timeseries of R factor, and rightly it should get updated regardless of runoff
+		// R is calculated whenever rainfall exceeds the threshold, regardless of runoff.
 		R := 0.
 		if rain > rainThreshold {
 
@@ -122,51 +105,30 @@ func usleFine(quickflow, slowflow, rainfall, klsc, klscFine, covOrCFact, dayOfYe
 
 		USLE_soilEroded_Tons_per_Ha_per_Day_Total := R * theKLSCval
 
-		//getting rid of 'max load' concept, May 2016, reverting to fines concentration in runoff (pre-delivery)
-		////Need to alter the KLSC * clay val as well, maybe we shouldn't have created 2 timeseries...
-		//double origVal = R * theKLSCval;
-		//double maxRateProp = 1;
-
-		//double checkerVal = Max_Conc / 365.25;
-
-		//if (USLE_soilEroded_Tons_per_Ha_per_Day_Total > checkerVal)
-		//{
-		//    USLE_soilEroded_Tons_per_Ha_per_Day_Total = checkerVal;
-
-		//    if (origVal > 0)
-		//    {
-		//        maxRateProp = USLE_soilEroded_Tons_per_Ha_per_Day_Total / origVal;
-		//    }
-		//}
-
-		//USLE_soilEroded_Tons_per_Ha_per_Day_Fine = R * theKLSCClayval * maxRateProp;
-		//USLE_soilEroded_Tons_per_Ha_per_Day_Coarse = USLE_soilEroded_Tons_per_Ha_per_Day_Total - USLE_soilEroded_Tons_per_Ha_per_Day_Fine;
-
+		// No cap on the eroded load here. Source dropped its 'max load' cap in
+		// May 2016 in favour of the fine-sediment concentration cap applied below
+		// (pre-delivery).
 		USLE_soilEroded_Tons_per_Ha_per_Day_Fine := R * theKLSCClayval
 		USLE_soilEroded_Tons_per_Ha_per_Day_Coarse := USLE_soilEroded_Tons_per_Ha_per_Day_Total - USLE_soilEroded_Tons_per_Ha_per_Day_Fine
 
-		//Create alternatives, we want to keep the USLE-derived values for checking
+		// Rates after the concentration cap; the uncapped USLE values are kept for checking
 		theRateForAssignmentTotal := USLE_soilEroded_Tons_per_Ha_per_Day_Total
 		theRateForAssignmentFine := USLE_soilEroded_Tons_per_Ha_per_Day_Fine
 		theRateForAssignmentCoarse := USLE_soilEroded_Tons_per_Ha_per_Day_Coarse
 
-		//USLE_Daily_Load_kg_Total := 0
 		USLE_Daily_Load_kg_Fine := 0.
 		USLE_Daily_Load_kg_Coarse := 0.
 
 		USLE_Daily_Load_kg_after_HSDR_applied_Fine := 0.
 		USLE_Daily_Load_kg_after_HSDR_applied_Coarse := 0.
 
-		//Call this an 'event checker'
+		// Loads are only generated on event days (quickflow and erosion both positive)
 		if qf > 0 && USLE_soilEroded_Tons_per_Ha_per_Day_Total > 0 {
 
-			//this sets a Maximum sediment Concentration value - fudge for when you get large load with a small flow
-			// In reality probably shouldn't happen but it does on the rare occasion - due to sediment generation
-			//being based on rainfall not runoff
-
-			//currentTotalSedMassKg := USLE_soilEroded_Tons_per_Ha_per_Day_Total * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG
+			// Cap the fine sediment concentration in quickflow at maxConc. This is a
+			// fudge for large loads on small flows, which can happen because sediment
+			// generation is driven by rainfall rather than runoff.
 			currentFineSedMassKg := USLE_soilEroded_Tons_per_Ha_per_Day_Fine * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG
-			//currentCoarseSedMassKg := USLE_soilEroded_Tons_per_Ha_per_Day_Coarse * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG
 
 			Sediment_Conc_mg_per_L_Fine := (currentFineSedMassKg * units.KG_TO_MILLIGRAM) / (qf * units.CUBIC_METRES_PER_SECOND_TO_MEGA_LITRES_PER_DAY * units.MEGA_LITRES_TO_LITRES)
 			if Sediment_Conc_mg_per_L_Fine > maxConc {
@@ -180,30 +142,15 @@ func usleFine(quickflow, slowflow, rainfall, klsc, klscFine, covOrCFact, dayOfYe
 
 			}
 
-			//*************Rob moved this stuff here from outside of the 'event checker' above
-			//USLE_Daily_Load_kg_Total = theRateForAssignmentTotal * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG // Was TON_TO_KG
 			USLE_Daily_Load_kg_Fine = theRateForAssignmentFine * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG
 			USLE_Daily_Load_kg_Coarse = theRateForAssignmentCoarse * area * units.SQUARE_METRES_TO_HECTARES * units.TONNES_TO_KG
 
 			USLE_Daily_Load_kg_after_HSDR_applied_Fine = USLE_Daily_Load_kg_Fine * (usleHSDRFine * 0.01)
 			USLE_Daily_Load_kg_after_HSDR_applied_Coarse = USLE_Daily_Load_kg_Coarse * (usleHSDRCoarse * 0.01)
 
-			//how do we handle this concentration in 'combined' runoff?
-			//USLE_Daily_Sediment_Conc_mg_per_L := (USLE_Daily_Load_kg_after_HSDR_applied_Fine * units.KG_TO_MILLIGRAM) / (qf * units.CUBIC_METRES_PER_SECOND_TO_MEGA_LITRES_PER_DAY * units.MEGA_LITRES_TO_LITRES)
-			//USLE_Daily_Sediment_Conc_mg_per_L = (USLE_Daily_Load_kg_after_HSDR_applied_Fine * KG_TO_MILLIGRAM) / (combinedRunoffM3perSec * units.CUBIC_METRES_PER_SECOND_TO_MEGA_LITRES_PER_DAY * MEGA_LITRES_TO_LITRES);
-
-			//ultimately the quickflowConstituent and slowflowConstituent will be re-assigned if this model belongs to a 'wrapper'
 			loadQ = USLE_Daily_Load_kg_after_HSDR_applied_Fine / timeStepInSeconds
-			//quickflowConstituent = (1 - baseflowRat) * (USLE_Daily_Load_kg_after_HSDR_applied_Fine / timeStepInSeconds);
-
-			//Add USLE derived material to DWC derived
-			//slowflowConstituent += baseflowRat * (USLE_Daily_Load_kg_after_HSDR_applied_Fine / timeStepInSeconds);
 		} else {
-			//quickflowConstituent never used in this context, so Rob added the load objects below
 			loadQ = 0
-
-			//Is this ever used???
-			//USLE_Daily_Sediment_Conc_mg_per_L := 0
 		}
 
 		quickLoadFine[day] = loadQ
@@ -212,7 +159,7 @@ func usleFine(quickflow, slowflow, rainfall, klsc, klscFine, covOrCFact, dayOfYe
 
 		coarseQuick := USLE_Daily_Load_kg_after_HSDR_applied_Coarse / timeStepInSeconds
 		quickLoadCoarse[day] = coarseQuick
-		slowLoadCoarse[day] = 0.0 // SURELY INCORRECT
+		slowLoadCoarse[day] = 0.0 // Coarse sediment comes from events only (no dry weather load).
 		totalCoarseLoad[day] = coarseQuick + 0.0
 		generatedLoadFine[day] = USLE_Daily_Load_kg_Fine / timeStepInSeconds
 		generatedLoadCoarse[day] = USLE_Daily_Load_kg_Coarse / timeStepInSeconds

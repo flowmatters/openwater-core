@@ -1,7 +1,5 @@
 package rr
 
-// TODO: init states
-
 import (
 	"math"
 )
@@ -65,7 +63,7 @@ Sacramento:
 const pdn20 = 5.08
 const pdnor = 25.4
 const nunit = 5
-const VERY_SMALL = 0.0 // 1.0e-10
+const VERY_SMALL = 0.0 // Stands in for the original Fortran's tiny(x) guards; 1.0e-10 was used previously.
 
 func sumSlice(s []float64) (sum float64) {
 	sum = 0.0
@@ -100,42 +98,27 @@ func sacramento(rainfall, pet []float64,
 	float64) { // final additionalImperviousStore
 	nDays := len(rainfall)
 
-	// percMax := pbase * (1 + zperc)
-	// lowerMax := (1+side)*(lzfpm+lzfsm) + lztwm
-	// uhTotal := uh1 + uh2 + uh3 + uh4 + uh5
-	// uh1 /= uhTotal
-	// uh2 /= uhTotal
-	// uh3 /= uhTotal
-	// uh4 /= uhTotal
-	// uh5 /= uhTotal
 	qq := make([]float64, nunit)
 	dro := makeUnitHydrograph(uh1, uh2, uh3, uh4, uh5)
 
 	saved := rserv * (lzfpm + lzfsm)
 	alzfsm := lzfsm * (1. + side)
 	alzfpm := lzfpm * (1. + side)
-	pbase := (alzfsm*lzsk + alzfpm*lzpk) // * (1 + side)
+	pbase := (alzfsm*lzsk + alzfpm*lzpk) // side is already included in alzfsm and alzfpm
 
 	alzfsc := lwrSupplFreeWater * (1. + side)
 	alzfpc := lwrPrimaryFreeWater * (1. + side)
 	for timestep := 0; timestep < nDays; timestep++ {
-		// prevUprTensionWater := uprTensionWater
-		// prevUprFreeWater := uprFreeWater
-		// prevLwrTensionWater := lwrTensionWater
-		// prevLwrPrimaryFreeWater := lwrPrimaryFreeWater
-		// prevLwrSuppFreeWater := lwrSupplFreeWater
-		// prevAddImpStore := additionalImperviousStore
-		// prevHydrographStore := sumSlice(qq)
 		evapt := pet[timestep]
 		pliq := rainfall[timestep]
 
-		//     Determine evaporation from upper zone tension water store
+		// Determine evaporation from upper zone tension water store
 		e1 := 0.0
 		if uztwm > VERY_SMALL {
 			e1 = evapt * uprTensionWater / uztwm
 		}
 
-		//     Determine evaporation from free water surface
+		// Determine evaporation from free water surface
 		e2 := 0.0
 		if uprTensionWater < e1 {
 			e1 = uprTensionWater
@@ -146,18 +129,16 @@ func sacramento(rainfall, pet []float64,
 			uprTensionWater = uprTensionWater - e1
 		}
 
-		//     If the upper zone free water ratio exceeded the upper tension zone
-		//     content ratio, then transfer the free water into tension
+		// If the upper zone free water ratio exceeded the upper tension zone
+		// content ratio, then transfer the free water into tension
 		a := 1.0
 		if uztwm > VERY_SMALL {
-			//      if( uztwm > tiny(uztwm) ) then
 			a = uprTensionWater / uztwm
 		}
 
 		b := 1.0
 		if uzfwm > VERY_SMALL {
-			//  //!REB  This should be > 0.0 as it is the
-			//                                      Upper zone free water capacity
+			// uzfwm is the upper zone free water capacity, so should be > 0
 			b = uprFreeWater / uzfwm
 		}
 
@@ -167,59 +148,56 @@ func sacramento(rainfall, pet []float64,
 			uprFreeWater = uzfwm * a
 		}
 
-		//     Evaporation from ADIMP area and Lower zone tension water
+		// Evaporation from ADIMP area and Lower zone tension water
 		e3 := 0.0
 		e5 := 0.0
 		if uztwm+lztwm > VERY_SMALL {
-			//      if( uztwm+lztwm > tiny(uztwm) ) then
 			e3 = math.Min((evapt-e1-e2)*lwrTensionWater/(uztwm+lztwm), lwrTensionWater)
 			e5 = math.Min(e1+(evapt-e1-e2)*(additionalImperviousStore-e1-uprTensionWater)/(uztwm+lztwm), additionalImperviousStore)
 		}
 
-		//     Compute the transpiration loss from the lower zone tension
+		// Compute the transpiration loss from the lower zone tension
 		lwrTensionWater = lwrTensionWater - e3
-		//     Adjust the impervious area store
+		// Adjust the impervious area store
 		additionalImperviousStore = additionalImperviousStore - e5
 		e1 = e1 * (1 - adimp - pctim)
 		e2 = e2 * (1 - adimp - pctim)
 		e3 = e3 * (1 - adimp - pctim)
 		e5 = e5 * adimp
 
-		//     Resupply the lower zone tension with water from the lower zone
-		//     free, if more water is available there.
+		// Resupply the lower zone tension with water from the lower zone
+		// free, if more water is available there.
 		if lztwm > VERY_SMALL {
-			//      if( lztwm > tiny(lztwm) ) then
 			a = lwrTensionWater / lztwm
 		} else {
 			a = 1.
 		}
 
 		if alzfpm+alzfsm-saved+lztwm > VERY_SMALL {
-			//      if( alzfpm+alzfsm-saved+lztwm > tiny(lztwm) ) then
 			b = (alzfpc + alzfsc - saved + lwrTensionWater) / (alzfpm + alzfsm - saved + lztwm)
 		} else {
 			b = 1.
 		}
 		if a < b {
 			del := (b - a) * lztwm
-			//       Transfer water from the lower zone secondary free water to lower zone
-			//       tension water store
+			// Transfer water from the lower zone secondary free water to lower zone
+			// tension water store
 			lwrTensionWater = lwrTensionWater + del
 			alzfsc = alzfsc - del
 			if alzfsc < 0 {
-				//         Transfer primary free water if secondary free water is inadequate
+				// Transfer primary free water if secondary free water is inadequate
 				alzfpc = alzfpc + alzfsc
 				alzfsc = 0.
 			}
 		}
 
-		//     Runoff from the impervious or water covered area
+		// Runoff from the impervious or water covered area
 		roimp := pliq * pctim
 
-		//     Reduce the rain by the amount of upper zone tension water deficiency
+		// Reduce the rain by the amount of upper zone tension water deficiency
 		pav := pliq + uprTensionWater - uztwm
 		if pav < 0 {
-			//       Fill the upper zone tension water as much as rain permits
+			// Fill the upper zone tension water as much as rain permits
 			additionalImperviousStore = additionalImperviousStore + pliq
 			uprTensionWater = uprTensionWater + pliq
 			pav = 0.
@@ -229,7 +207,7 @@ func sacramento(rainfall, pet []float64,
 			uprTensionWater = uztwm
 		}
 
-		//     Determine the number of increments
+		// Determine the number of increments
 		var adj float64
 		var itime int
 
@@ -238,8 +216,8 @@ func sacramento(rainfall, pet []float64,
 			itime = 2
 		} else {
 			if pav < pdnor {
-				//         Effective rainfall in a period is assumed to be half of the
-				//         period length for rain equal to the normal rainy period
+				// Effective rainfall in a period is assumed to be half of the
+				// period length for rain equal to the normal rainy period
 				adj = 0.5 * math.Sqrt(pav/pdnor)
 			} else {
 				adj = 1.0 - 0.5*pdnor/pav
@@ -263,7 +241,7 @@ func sacramento(rainfall, pet []float64,
 
 			if ninc == 1 && adj >= 1.0 {
 				duz = uzk
-				dlzp = lzpk // TODO confirm local variable
+				dlzp = lzpk
 				dlzs = lzsk
 			} else {
 				if uzk < 1. {
@@ -285,58 +263,54 @@ func sacramento(rainfall, pet []float64,
 				}
 			}
 
-			//       Drainage and percolation loop
+			// Drainage and percolation loop
 			for inc := 1; inc <= ninc; inc++ {
 				ratio := (additionalImperviousStore - uprTensionWater) / lztwm
 				addro := pinc * ratio * ratio
 
-				//         Compute the baseflow from the lower zone
-				//          bf= alzfpc*dlzp
+				// Compute the baseflow from the lower zone. Stores at or below VERY_SMALL are
+				// zeroed, a change from the original Fortran.
 				bf := 0.0
 				if alzfpc > VERY_SMALL {
-					//          if( alzfpc > tiny(alzfpc) ) then //!REB Epsilon*Real should= 0.0
-					bf = alzfpc * dlzp //!REB this is a strange problem
-				} else { //!REB
-					alzfpc = 0. //!REB
-					bf = 0.     //!REB
-				} //!REB
+					bf = alzfpc * dlzp
+				} else {
+					alzfpc = 0.
+					bf = 0.
+				}
 				flobf = flobf + bf
 				alzfpc = alzfpc - bf
-				//          bf= alzfsc*dlzs
-				if alzfsc > VERY_SMALL { //!REB
-					//          if( alzfsc > tiny(alzfsc) ) then //!REB Epsilon*Real should= 0.0
-					bf = alzfsc * dlzs //!REB this is also a strange problem
-				} else { //!REB
-					alzfsc = 0. //!REB
-					bf = 0.     //!REB
-				} //!REB
+				if alzfsc > VERY_SMALL {
+					bf = alzfsc * dlzs
+				} else {
+					alzfsc = 0.
+					bf = 0.
+				}
 				alzfsc = alzfsc - bf
 				flobf = flobf + bf
 
-				//         Adjust the upper zone for percolation and interflow
-				if uprFreeWater > VERY_SMALL { //!REB
-					//           Determine percolation from the upper zone free water
-					//           limited to available water and lower zone air space
+				// Adjust the upper zone for percolation and interflow
+				if uprFreeWater > VERY_SMALL {
+					// Determine percolation from the upper zone free water
+					// limited to available water and lower zone air space
 					lzair := lztwm - lwrTensionWater + alzfsm - alzfsc + alzfpm - alzfpc
 					perc := 0.0
 					if lzair > VERY_SMALL {
-						//            if( lzair > tiny(lzair) ) then
 						perc = (pbase * dinc * uprFreeWater) / uzfwm
 						perc = math.Min(lzair, math.Min(uprFreeWater,
 							perc*(1.+(zperc*math.Pow(1.-(alzfpc+alzfsc+lwrTensionWater)/(alzfpm+alzfsm+lztwm), rexp)))))
 						uprFreeWater = uprFreeWater - perc
 					}
 
-					//           Compute the interflow
+					// Compute the interflow
 					del := duz * uprFreeWater
 					floin = floin + del
 					uprFreeWater = uprFreeWater - del
 
-					//           Distribute water to lower zone tension and free water stores
+					// Distribute water to lower zone tension and free water stores
 					perctw := math.Min(perc*(1.-pfree), lztwm-lwrTensionWater)
 					percfw := perc - perctw
-					//           Shift any excess lower zone free water percolation to the
-					//           lower zone tension water store
+					// Shift any excess lower zone free water percolation to the
+					// lower zone tension water store
 					lzair = alzfsm - alzfsc + alzfpm - alzfpc
 					if percfw > lzair {
 						perctw = perctw + percfw - lzair
@@ -344,21 +318,20 @@ func sacramento(rainfall, pet []float64,
 					}
 					lwrTensionWater = lwrTensionWater + perctw
 
-					//           Distribute water between LZ free water supplemental and primary
+					// Distribute water between LZ free water supplemental and primary
 					if percfw > VERY_SMALL {
-						//            if( percfw > tiny(percfw) ) then
 						ratlp := 1. - alzfpc/alzfpm
 						ratls := 1. - alzfsc/alzfsm
 						percs := math.Min(alzfsm-alzfsc,
 							percfw*(1.-hpl*(ratlp+ratlp)/(ratlp+ratls)))
 						alzfsc = alzfsc + percs
-						//             Check for spill from supplemental to primary
+						// Check for spill from supplemental to primary
 						if alzfsc > alzfsm {
 							percs = percs - alzfsc + alzfsm
 							alzfsc = alzfsm
 						}
 						alzfpc = alzfpc + percfw - percs
-						//             Check for spill from primary to supplemental
+						// Check for spill from primary to supplemental
 						if alzfpc > alzfpm {
 							alzfsc = alzfsc + alzfpc - alzfpm
 							alzfpc = alzfpm
@@ -366,9 +339,8 @@ func sacramento(rainfall, pet []float64,
 					}
 				}
 
-				//         Fill upper zone free water with tension water spill
+				// Fill upper zone free water with tension water spill
 				if pinc > VERY_SMALL {
-					//          if( pinc > tiny(pinc) ) then
 					pav = pinc
 					if pav-uzfwm+uprFreeWater <= 0 {
 						uprFreeWater = uprFreeWater + pav
@@ -386,9 +358,9 @@ func sacramento(rainfall, pet []float64,
 			pav = 0.
 		}
 
-		//     Compute the storage volumes, runoff components and evaporation
-		//     Note evapotranspiration losses from the water surface and
-		//     riparian vegetation areas are computed in stn7a
+		// Compute the storage volumes, runoff components and evaporation
+		// Evapotranspiration losses from the water surface and
+		// riparian vegetation areas (sarva) are computed below as e4
 		flosf = flosf * (1. - pctim - adimp)
 		floin = floin * (1. - pctim - adimp)
 		flobf = flobf * (1. - pctim - adimp)
@@ -397,7 +369,7 @@ func sacramento(rainfall, pet []float64,
 		lwrPrimaryFreeWater = alzfpc / (1. + side)
 		qq[0] = flosf + roimp + floin
 
-		//           Adjust flow for unit hydrograph
+		// Adjust flow for unit hydrograph
 		flwsf := 0.
 		for j := 0; j < nunit; j++ {
 			flwsf = flwsf + qq[j]*dro[j]
@@ -412,7 +384,7 @@ func sacramento(rainfall, pet []float64,
 		}
 		baseflowFraction := 0.0
 
-		//           Subtract losses from the total channel flow
+		// Subtract losses from the total channel flow
 		qf := flwbf + flwsf
 
 		if qf > 0.0 {
@@ -424,38 +396,7 @@ func sacramento(rainfall, pet []float64,
 		e4 := math.Min(evapt*sarva, qf)
 		qf = qf - e4
 
-		//           Route the flows if required
-
-		// if NrOut > 0 {
-		// 	volsum := qf * SqMi
-		// 	for j := 0; j < Nrout; j++ {
-		// 		qnow[j] = math.Min(Volsum, Volum(j))
-		// 		volsum = math.Max(0., volsum-Volum(j))
-		// 	}
-		// 	qnow(Nrout + 1) = volsum
-
-		// 	//             Set qold to qnow on the first time step
-		// 	if qold(1) < 0.0 {
-		// 		for j := 0; j <= Nrout; j++ {
-		// 			qold(j) = qnow(j)
-		// 		}
-		// 	}
-
-		// 	//             Route the flows
-		// 	qf = 0.
-		// 	for j = 0; j <= Nrout; j++ {
-		// 		qold(j) = qold(j)*(1.0-RCoef(j)) + qnow(j)*RCoef(j)
-		// 		qf = qf + qold(j)/SqMi
-		// 	}
-		// }
-
-		// if qf*SqMi < 0.001 {
-		// 	qf = 0.
-		// }
-		// flwch = qf
-		// if Imprt > 0 {
-		// 	qf = qf + rryy(jt, 3)/SqMi
-		// }
+		// Channel routing from the original Sacramento code (NrOut/RCoef) is not implemented.
 
 		bf := baseflowFraction * qf
 		imperviousRunoff[timestep] = roimp
@@ -463,24 +404,6 @@ func sacramento(rainfall, pet []float64,
 		baseflow[timestep] = bf
 		runoff[timestep] = qf
 		actualET[timestep] = e1 + e2 + e3 + e4 + e5
-		//hydrographStore := sumSlice(qq)
-
-		// deltaS := ((uprTensionWater-prevUprTensionWater)+
-		// 	(uprFreeWater-prevUprFreeWater)+
-		// 	(lwrTensionWater-prevLwrTensionWater)+
-		// 	(lwrPrimaryFreeWater-prevLwrPrimaryFreeWater)+
-		// 	(lwrSupplFreeWater-prevLwrSuppFreeWater)+
-		// 	(additionalImperviousStore-prevAddImpStore))*(1.0-pctim) +
-		// 	(hydrographStore - prevHydrographStore)
-		//aet := e1 + e2 + e3 + e4 + e5
-
-		//baseFlowLoss := ((alzfsc - lwrSupplFreeWater) + (alzfpc - lwrPrimaryFreeWater) + (flobf - flwbf)) * (1.0 - pctim)
-		//massBalance := pliq - aet - qf - deltaS - baseFlowLoss - math.Min(ssout, flwbf+flwsf)
-		// if math.Abs(massBalance) > VERY_SMALL {
-		// 	if !mbError {
-		// 		mbError = true
-		// 	}
-		// }
 	}
 
 	return uprTensionWater, uprFreeWater, lwrTensionWater,

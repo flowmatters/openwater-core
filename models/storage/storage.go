@@ -107,8 +107,6 @@ func abandonCell(from int, series ...[]float64) {
 	}
 }
 
-// releaseRateDiscrepancyMatters reports whether the gap left when the solver
-// stops at the sub-timestep floor is big enough to affect the answer.
 // areasCloseEnough reports whether the area used for rainfall and evaporation
 // over a sub-timestep has settled: revising the volume estimate moved it by
 // little, either relatively or in the volume of water it accounts for.
@@ -120,6 +118,8 @@ func areasCloseEnough(used, revised, netAtmosphericFluxDepthPerSecond, subtimest
 	return diff*math.Abs(netAtmosphericFluxDepthPerSecond)*subtimestep <= ALLOWED_ABS_ERROR_ATMOSPHERIC_VOLUME
 }
 
+// releaseRateDiscrepancyMatters reports whether the gap left when the solver
+// stops at the sub-timestep floor is big enough to affect the answer.
 func releaseRateDiscrepancyMatters(estimated, averaged float64) bool {
 	scale := math.Max(math.Abs(averaged), ESSENTIALLY_ZERO_RELEASE_RATE)
 	return math.Abs(estimated-averaged) > REPORTABLE_REL_ERROR_RELEASE_RATE*scale
@@ -225,21 +225,6 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 			abandonCell(i, volumeTS, outflowTS, rainfallVolume, evaporationVolume)
 			return math.NaN(), math.NaN(), math.NaN()
 		}
-		// volumeOverTarget := math.Max(0.0, volume - targetMaxVol)
-		// if volumeOverTarget > 0.0 {
-		// 	// Adjust once per timestep
-		// 	rateToTarget := volumeOverTarget/subtimestep
-		// 	x := origDemand + 0.0001 * rateToTarget * rateToTarget
-		// 	y := math.Min(x,rateToTarget)
-		// 	z := math.Max(y,origDemand)
-		// 	demand = z
-		// 	// demand = math.Max(origDemand,math.Log(volumeOverTarget)/subtimestep)
-		// }
-
-		// if volume > volCurveMax {
-		// 	outflowVolume += volume - volCurveMax
-		// 	volume = volCurveMax
-		// }
 
 		rainfallVolForTimestep := 0.0
 		evaporationVolForTimestep := 0.0
@@ -257,25 +242,11 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 			if autoAdjustDemand && (volume > targetMaxVol) {
 				demand = math.Max(origDemand, (volume-targetMaxVol)/timeRemaining)
 			}
-			// demand = origDemand
-			// if (volume) > volCurveMax {
-			// 	demand = math.Max(origDemand,(volume-volCurveMax)/(timeRemaining))
-			// }
 			if math.IsNaN(demand) {
 				rep.Err3(StorageReportNotANumber, int32(i), volume, inflow, demand)
 				abandonCell(i, volumeTS, outflowTS, rainfallVolume, evaporationVolume)
 				return math.NaN(), math.NaN(), math.NaN()
 			}
-
-			// demand = origDemand
-			// if (volume+inflow*timeRemaining) > volCurveMax {
-			// 	demand = math.Max(origDemand,((volume+inflow*subtimestep)-volCurveMax)/(timeRemaining))
-			// }
-
-			// if volume > volCurveMax {
-			// 	outflowVolume += volume - volCurveMax
-			// 	volume = volCurveMax
-			// }
 
 			estOutflow := releaseRate(demand, volume)
 			if math.IsNaN(estOutflow) {
@@ -284,9 +255,6 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 				return math.NaN(), math.NaN(), math.NaN()
 			}
 			area = cappedPiecewise(volume, areas)
-			// netAtmosphericFluxInRate := netAtmosphericFluxDepthPerSecond * area
-
-			// netFluxInWithoutRelease := inflow + netAtmosphericFluxInRate
 			testVol := 0.0
 			avgOutflow := 0.0
 			avgArea := 0.0
@@ -300,23 +268,6 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 					return math.NaN(), math.NaN(), math.NaN()
 				}
 
-				// demand = origDemand
-				// if volume > targetMaxVol {
-				// 	overAmount := volume - targetMaxVol
-				// 	extraReleaseRequired := overAmount / subtimestep
-				// 	demand = origDemand + extraReleaseRequired
-				// 	// demand = math.Max(origDemand,0.05*(volume-targetMaxVol)/subtimestep)
-				// }
-
-				// demand = origDemand
-				// if testVol > volCurveMax {
-				// 	// drainTime := math.Max(subtimestep,0.25*timeRemaining)
-				// 	drainTime := 0.4*timeRemaining
-				// 	// drainTime := timeRemaining
-				// 	demand = math.Max(origDemand,(testVol-volCurveMax)/drainTime)
-				// 	estOutflow = releaseRate(demand,testVol)
-				// }
-
 				if testVol < 0.0 {
 					if subtimestep <= MIN_TIMESTEP_SECONDS_NEGATIVE {
 						// The sub-timestep cannot shrink further and the
@@ -329,8 +280,6 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 					}
 					subtimestep = math.Max(subtimestep*0.5, MIN_TIMESTEP_SECONDS_NEGATIVE)
 				} else {
-					// testArea = cappedPiecewise(testVol,areas)
-					// avgArea = (area+testArea)/2.0
 					avgArea = cappedPiecewise((testVol+volume)/2.0, areas)
 					testVol = volume + ((inflow-estOutflow)+(netAtmosphericFluxDepthPerSecond*avgArea))*subtimestep
 
@@ -373,10 +322,6 @@ func storageWaterBalance(rainfallTS, petTS, inflowTS, demandTS, targetMinimumVol
 			outflowVolume += avgOutflow * subtimestep
 			rainfallVolForTimestep += rainfallPerSecond * units.MILLIMETRES_TO_METRES * avgArea * subtimestep
 			evaporationVolForTimestep += petPerSecond * units.MILLIMETRES_TO_METRES * avgArea * subtimestep
-			// testVol = volume + (inflow+(netAtmosphericFluxDepthPerSecond*avgArea)-avgOutflow) * subtimestep
-			// testArea := cappedPiecewise(testVol,areas)
-			// netAtmosphericFluxInRate = netAtmosphericFluxDepthPerSecond * (area+testArea)/2.0
-			// netFluxInWithoutRelease = inflow + netAtmosphericFluxInRate
 			volume = volume + (inflow+(netAtmosphericFluxDepthPerSecond*avgArea)-avgOutflow)*subtimestep
 			if volume < 0 {
 				// Bounded failure: an empty storage is wrong but usable, and

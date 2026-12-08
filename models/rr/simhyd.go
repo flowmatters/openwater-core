@@ -105,14 +105,11 @@ func simhyd(rainfall []float64, pet []float64,
 
 		totalStore = (soilMoistureStore + gw) * perviousFraction
 
-		//totalEt := (1 - perviousFraction) * imperviousEt + perviousFraction * (interceptionEt + soilEt);
-
 		eventRunoff := (1-perviousFraction)*imperviousRunoff +
 			perviousFraction*(infiltrationXsRunoff+interflowRunoff)
 
 		totalRunoff := eventRunoff + perviousFraction*baseflowRunoff
 
-		//effectiveRainfall := rainToday - totalEt;
 		store[i] = soilMoistureStore
 		baseflow[i] = baseflowRunoff * perviousFraction
 		runoff[i] = totalRunoff

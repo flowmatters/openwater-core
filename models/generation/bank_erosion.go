@@ -44,7 +44,7 @@ BankErosion:
 		sediment generation
 */
 
-// Does this return the same value every timestep? (Name suggests it does!)
+// meanAnnualBankErosion depends only on parameters, so bankErosion calls it once per run.
 func meanAnnualBankErosion(riparianVegPercent, maxRiparianVegEffectiveness, soilErodibility, bankErosionCoeff,
 	linkSlope, bankFullFlow, bankMgtFactor, sedBulkDensity, bankHeight, linkLength float64) float64 {
 	densityWater := 1000.0 // kg.m^-3
@@ -67,8 +67,8 @@ func bankErosion(downstreamFlowVolume, totalVolume []float64,
 	meanAnnual := meanAnnualBankErosion(riparianVegPercent, maxRiparianVegEffectiveness, soilErodibility, bankErosionCoeff,
 		linkSlope, bankFullFlow, bankMgtFactor, sedBulkDensity, bankHeight, linkLength)
 
-	//implementation of formula 4.20 in specifiction document - page 22
-	//bank erosion calculated as per this formula is in tonnes per day
+	// Formula 4.20 of the Dynamic SedNet specification document (page 22).
+	// Bank erosion from this formula is in tonnes per day.
 	for i := 0; i < n; i++ {
 		LinkDischargeFactor := 0.0
 		outflow := downstreamFlowVolume[i]
@@ -76,11 +76,9 @@ func bankErosion(downstreamFlowVolume, totalVolume []float64,
 		if totalVolume[i] <= 0 || outflow <= 0 || longTermAvDailyFlow <= 0 {
 			LinkDischargeFactor = 0
 		} else {
-			//convert to daily m3 before rasing to power
+			// Convert to a daily volume (m^3) before raising to the power
 			LinkDischargeFactor = math.Pow(outflow*durationInSeconds, dailyFlowPowerFactor) / longTermAvDailyFlow
 		}
-
-		//	mainChannelArea := /*mainChannelStreamDimensions.*/contribArea_Km
 
 		BankErosion_TperDay := (meanAnnual * LinkDischargeFactor) / rough.DAYS_PER_YEAR
 

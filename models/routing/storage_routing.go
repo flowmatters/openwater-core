@@ -62,7 +62,6 @@ func abandonLink(from int, outflows, storages []float64) {
 	}
 }
 
-// dsLaterals,
 func storageRouting(inflows, laterals, rainfall, evap []float64,
 	s, prevInflow, prevOutflow float64,
 	bias, k /*RoutingConstant */, x /*RoutingPower*/, area, deadStorage, deltaT float64,
@@ -128,7 +127,6 @@ func calcOutflow(timestep int, inflow, lateral, bias, prevQi, prevOutflow, prevS
 	qi = prevQi
 	outflow = prevOutflow
 	storage = prevStorage
-	// totalInflow := inflow + lateral
 	initialFluxMax := (math.Max(0.0, prevStorage) / duration) + inflow // inflow + lateral
 
 	evaluateRouting := func(q float64) (massBalance, outflow, SIndex float64) {
@@ -154,42 +152,34 @@ func calcOutflow(timestep int, inflow, lateral, bias, prevQi, prevOutflow, prevS
 
 	minQI := bias * (inflow + lateral)
 	delta, outflow, storage := evaluateRouting(minQI)
-	// if bias > 0.999 && timestep < 10 {
-	// }
 	if delta >= massBalanceLimit {
 
-		// Qindexmin is not small enough with zero outflow, so lets call it zero outflow
+		// minQI is not small enough even with zero outflow, so call it zero outflow.
 		qi = minQI
 		outflow = 0.0
 		return
 	}
 
 	if delta >= -massBalanceLimit {
-		// Gets here if:
-		//   InflowBias >= .999 in this case massbalance= 0 and ;
-		//   No outflow is the solution
+		// Reached when InflowBias >= 0.999 (the mass balance is then 0 by
+		// definition) or when zero outflow is the solution.
 		qi = minQI
 
 		delta, outflow, storage = evaluateRouting(qi)
-		// if bias < 0.999 {
-		// }
 		return
 	}
 
-	// Save the initial minimum mass balance error
-	// massBalanceMin := delta
-
 	fluxmax := initialFluxMax
 
-	//Determine the maximum net evaporation flux assuming no outflow
+	// Determine the maximum net evaporation flux assuming no outflow.
 	netEvaporationFlux := math.Min(fluxmax, area*netEvapRate)
 	fluxmax -= netEvaporationFlux
 
-	// Maximum outflow is the inflow plus storage (fluxmax) less all fluxes
-	// Therefore qindexmax= xI + (1-x)*Maximum Outflow
+	// The maximum outflow is inflow plus storage (fluxmax) less all other
+	// fluxes, so maxQI = x*I + (1-x)*(maximum outflow), where x is the inflow bias.
 	maxQI := minQI + (1.0-bias)*math.Max(0.0, fluxmax+lateral)
 	if maxQI <= minQI {
-		//Fluxes exceed inflow and storage so outflow is zero
+		// Fluxes exceed inflow and storage, so outflow is zero.
 		qi = minQI
 		outflow = 0.0
 		delta = 0.0
@@ -198,7 +188,7 @@ func calcOutflow(timestep int, inflow, lateral, bias, prevQi, prevOutflow, prevS
 
 	delta, outflow, storage = evaluateRouting(maxQI)
 	if delta < massBalanceLimit {
-		//Solution is the maximum possible index flow
+		// The solution is the maximum possible index flow.
 		qi = maxQI
 		outflow = math.Max(0.0, initialFluxMax-netEvaporationFlux)
 
@@ -208,16 +198,14 @@ func calcOutflow(timestep int, inflow, lateral, bias, prevQi, prevOutflow, prevS
 		return
 	}
 
-	// massBalanceMax := delta
-	//qindex is based on the current inflow and previous outflow
-
-	// make sure it does not exceed the qindexmin and qindexmax limits
+	// Start from the previous timestep's index flow, falling back to the
+	// mid-point if it lies outside the minQI..maxQI bracket.
 	if qi <= minQI || qi >= maxQI {
 
 		qi = (minQI + maxQI) * 0.5
 	}
 
-	//Determine the associated storage, maximum storage and mass balance error
+	// Evaluate the storage and mass balance error at this index flow.
 	delta, outflow, storage = evaluateRouting(qi)
 
 	if math.Abs(delta) < massBalanceLimit {
@@ -238,10 +226,10 @@ func runRouting(qIndex, inflow, lateral, initialFluxMax, storage, area, netEvapR
 	if qIndex <= 0.0 {
 		SIndex = deadStorage
 	} else if (routingPower <= 1.0 && qIndex < Qlimit) || (routingPower > 1.0 && qIndex > Qlimit) {
-		// eqn = 1
+		// Linear storage relationship (eqn 1).
 		SIndex = Klimit*qIndex + deadStorage
 	} else {
-		// eqn = 2
+		// Power-law storage relationship (eqn 2).
 		SIndex = routingConstant*math.Pow(qIndex, routingPower) - Koffset + deadStorage
 	}
 
@@ -251,12 +239,6 @@ func runRouting(qIndex, inflow, lateral, initialFluxMax, storage, area, netEvapR
 	fluxmax -= netEvaporationFlux
 
 	newStorage := math.Max((storage + (inflow+lateral-netEvaporationFlux)*duration), 0.0)
-	// corrected := false
-	// if newStorage < SIndex {
-	// 	// 	eqn, newStorage, SIndex, inflow, bias, routingPower)
-	// 	// corrected = true
-	// 	SIndex = newStorage
-	// }
 
 	if bias < .999 {
 		massBalance = (qIndex-bias*(inflow+lateral))*duration/(1.0-bias) + SIndex - newStorage
@@ -265,7 +247,6 @@ func runRouting(qIndex, inflow, lateral, initialFluxMax, storage, area, netEvapR
 	}
 
 	outflow = math.Max(0, newStorage-SIndex) / duration
-	//SIndex = SIndex - outflow
 
 	return
 }

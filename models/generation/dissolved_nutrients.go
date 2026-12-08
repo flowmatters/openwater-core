@@ -33,12 +33,12 @@ SednetDissolvedNutrientGeneration:
 func dissolvedNutrients(quickflow, slowflow []float64,
 	dissConst_EMC, dissConst_DWC float64,
 	quickflowConstituent, slowflowConstituent, totalLoad []float64) {
-	//All calcs done in units / day then converted back to units per sec for E2 consumption
+	// Loads are calculated per day, then converted to kg/s for output
 	n := len(quickflow)
 
 	for day := 0; day < n; day++ {
 
-		DailyConstituent_EMC_mgL := dissConst_EMC // +(dissConst_EMC_Max * Math.Exp(-1 * b1 * daysSinceStart));
+		DailyConstituent_EMC_mgL := dissConst_EMC
 
 		cumecs_to_lpd := float64(units.SECONDS_PER_DAY) * units.CUBIC_METRES_TO_LITRES
 		Quickflow_Litres := quickflow[day] * cumecs_to_lpd
@@ -47,16 +47,8 @@ func dissolvedNutrients(quickflow, slowflow []float64,
 		dissolvedConstituent_Quickflow_Load_kg := DailyConstituent_EMC_mgL * Quickflow_Litres * units.MILLIGRAM_TO_KG
 		dissolvedConstituent_Slowflow_Load_kg := dissConst_DWC * Slowflow_Litres * units.MILLIGRAM_TO_KG
 
-		// Daily_DissolvedConstituent_Concentration_mg_L := 0.0
-		// if Quickflow_Litres > 0 && dissolvedConstituent_Quickflow_Load_kg > 0 {
-		// 	Daily_DissolvedConstituent_Concentration_mg_L = dissolvedConstituent_Quickflow_Load_kg * units.KG_TO_MILLIGRAM / Quickflow_Litres
-		// } else {
-		// 	Daily_DissolvedConstituent_Concentration_mg_L = 0
-		// }
-
 		quickflowConstituent[day] = dissolvedConstituent_Quickflow_Load_kg / units.SECONDS_PER_DAY
 		slowflowConstituent[day] = dissolvedConstituent_Slowflow_Load_kg / units.SECONDS_PER_DAY
 		totalLoad[day] = (dissolvedConstituent_Quickflow_Load_kg + dissolvedConstituent_Slowflow_Load_kg) / units.SECONDS_PER_DAY
-		// total_Dissolved_Constituent_kg += (dissolvedConstituent_Quickflow_Load_kg + dissolvedConstituent_Slowflow_Load_kg)
 	}
 }

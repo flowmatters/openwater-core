@@ -71,7 +71,6 @@ func extractGR4JStates(states []float64) (float64, float64, int, int, []float64,
 
 func packGR4JStates(s, r float64, n1, n2 int, q1, q9 []float64) data.ND2[float64] {
 	result := data.NewArray2D[float64](1, 4+n1+n2)
-	//result := make(sim.StateSet, 3+n1+n2)
 	result.Set2(0, 0, s)
 	result.Set2(0, 1, r)
 	result.Set2(0, 2, float64(n1))
@@ -86,11 +85,6 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 	n1 int, n2 int, q1State []float64, q9State []float64,
 	x1 float64, x2 float64, x3 float64, x4 float64, runoff []float64) (float64, float64, int, int, []float64, []float64) {
 	nDays := len(rainfall)
-	//var runoff []float64 = data.NewArray1D(nDays)
-	//var q9This []float64;
-	//var q9Last []float64;
-	//var q1This []float64;
-	//var q1Last []float64;
 	var S = s0
 	var Ps float64
 	var Es float64
@@ -130,27 +124,9 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 		UH2[i] = SH2[i] - SH2[i-1]
 	}
 
-	// Used in mass balance
-	//  var Sprev float64;
-	//  var Rprev float64;
-	//  var ech1 float64;
-	//  var ech2 float64;
 	var Perc float64
-	//if x4 < 0.1 { // x4 set to be large number if optimisation brings it close to zero
-	//  x4 = 10;
-	//}
-
-	//q9This = make([]float64, n1);
-	//q9Last = make([]float64, n1);
-	//
-	//q1This = make([]float64, n2);
-	//q1Last = make([]float64, n2);
 
 	for day := 0; day < nDays; day++ {
-		//    Sprev = S;
-		//    Rprev = R;
-		//    ech1 = 0.0;
-		//    ech2 = 0.0;
 		Ps = 0.0
 		Es = 0.0
 		Pr = 0.0
@@ -165,7 +141,7 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 		var ech float64 = 0.0
 		var todaysRainfall float64 = rainfall[day]
 		var todaysPET float64 = pet[day]
-		//----------------Production-------------------------
+		// Production store
 		var ws float64 = 0
 		if todaysRainfall > todaysPET {
 			netRainfall = todaysRainfall - todaysPET
@@ -180,7 +156,6 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 			netET = 0
 		} else {
 			netET = todaysPET - todaysRainfall
-			//float64
 			ws = netET / x1
 			if ws > 13.0 {
 				ws = 13.0
@@ -188,9 +163,6 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 			tws := math.Tanh(ws)
 			Es = (S * (2 - S/x1) * tws) /
 				(1 + (1-S/x1)*tws)
-
-			//             Es = (S * (2 - S / x1) * Tanh(ws)) /
-			//                  (1 + (1 - S / x1) * Tanh(ws));
 			Pr = 0.0
 		}
 		S = S - Es + Ps
@@ -201,7 +173,7 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 		for i := 0; i < n1; i++ {
 			q9State[i] = q9State[i] + (Pr * 0.9 * UH1[i])
 		}
-		for i := 0; i < n2; i++ { // n2?
+		for i := 0; i < n2; i++ {
 			q1State[i] = q1State[i] + (Pr * 0.1 * UH2[i])
 		}
 		Q9 = q9State[0]
@@ -216,29 +188,27 @@ func gr4j(rainfall []float64, pet []float64, s0 float64, r0 float64,
 		}
 		q1State[n2-1] = 0.0
 
+		// Groundwater exchange
 		ech = x2 * math.Pow(R/x3, 7.0/2.0)
-		//Routing store calculation
+		// Routing store calculation
 		R = R + Q9 + ech
 
+		// Case where reservoir content is not sufficient
 		if R < 0 {
 			R = 0
 		}
-		//Case where reservoir content is not sufficient
-		//    ech1 = -R - Q9;
 
-		//outflow of routing reservoir
+		// Outflow of routing reservoir
 		Qr = (R - R/math.Pow(1+math.Pow(R/x3, 4.0), 0.25))
 		R = R - Qr
 
-		//Direct runoff calculation
+		// Direct runoff calculation
 		Qd = 0.0
 
-		//Case where the UH cannot provide enough water
+		// Case where the UH cannot provide enough water
 		Tp = Q1 + ech
-		//    ech2 = -Q1;
 		if Tp > 0 {
 			Qd = Q1 + ech
-			//      ech2 = ech;
 		}
 
 		qtot := Qr + Qd

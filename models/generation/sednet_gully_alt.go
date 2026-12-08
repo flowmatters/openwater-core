@@ -57,18 +57,13 @@ func sednetGullyDerm(quickflow, year, annualRunoff, annualLoad []float64,
 		sdrFine, sdrCoarse, timeStepInSeconds, fineLoad, coarseLoad, generatedFine, generatedCoarse, gullyLoadDerm)
 }
 
+// gullyLoadDerm is the DERM / DERMRATIO branch of SedNet_Gully_Model.runTimeStep:
+// the annual load is distributed by daily runoff depth as a fraction of annual runoff.
 func gullyLoadDerm(runoffRate, annualRunoff, area, propFine, activityFactor, managementPracticeFactor, annualLoad, annualSupply,
 	longTermRunoffFactor, dailyRunoffPowerfactor float64) (float64, float64) {
-	//Annual_Gully_Load has already had the 'yearly proportion' taken into account (could be a non-linear calculation
-	//and has also had the 'annual runoff magnitude compared to average annual runoff' adjustment made during parameterisation
-
-	//Gully_Daily_Load_kg_Fine = (Daily_Runoff / Annual_Runoff) * Gully_Annual_Fine_Load;
-	//Gully_Daily_Load_kg_Coarse = (Daily_Runoff / Annual_Runoff) * Gully_Annual_Coarse_Load;
-
-	//double fact = (Event_Runoff / Annual_Runoff);
-
-	//DateTime checker = new DateTime(1987, 1, 15);
-	////if (quickflow > 0)
+	// annualLoad already includes the yearly proportion (which may be non-linear)
+	// and the adjustment for this year's runoff relative to average annual runoff,
+	// both applied during parameterisation.
 	dailyRunoffDepth := (runoffRate / area) * units.METRES_TO_MILLIMETRES * units.SECONDS_PER_DAY
 	annualSupplyAfterManagement := managementPracticeFactor * annualLoad
 	Gully_Daily_Load_kg_Fine := (dailyRunoffDepth / annualRunoff) * propFine * activityFactor * annualSupplyAfterManagement

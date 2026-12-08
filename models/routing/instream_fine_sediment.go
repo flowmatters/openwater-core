@@ -51,6 +51,8 @@ InstreamFineSediment:
 		sediment transport
 */
 
+// Port of SedNet_InStream_Fine_Sediment_Model.runTimeStep, using the empirical floodplain
+// deposition method.
 func instreamFineSediment(upstreamMass, lateralMass, reachLocalMass, reachVolume, outflow []float64,
 	channelStoreFine, totalStoredMass float64,
 	bankFullFlow, fineSedSettVelocityFlood, floodPlainArea,
@@ -80,29 +82,8 @@ func instreamFineSediment(upstreamMass, lateralMass, reachLocalMass, reachVolume
 	}
 
 	for i := 0; i < n; i++ {
-		//note - Flow Storage is in cubic metres per day
-		//note - ConstituentStorage is in kg per day
-
-		///implemented such that all sediment in the link and the flood plain is fully mixed each day
-		///
-
-		// JR
-		// TotalDailyLoadFine_Kg_per_DayIn = 0
-		// fineDailyDeposited = 0
-		// fineDailyReMobilised = 0
-		// netStreamDepositionFineSed = 0
-		// bankErosionFine_Kg_per_Day = 0
-		// bankErosionCoarse_Kg_per_Day = 0
-		// FloodPlainDepositionFine_Kg_per_Day = 0
-		// proportionDepositedFloodplain = 0
-		// proportionDepositedBed = 0
-		// totalDailyConstituentMass = 0
-
-		// STC_Dep_t = 0
-		// STC_Mob_t = 0
-
-		//		model.step(incomingMass[i], volumeAtEndTimestep[i], outflow[i])
-		//NOT USED: ChannelStoreAtStartOfTimeStep_Fine_kg := ism.channelStoreFine
+		// Inflows are rates (kg/s, m^3/s); reach volume is in m^3 and stored masses in kg.
+		// All sediment in the link and the floodplain is treated as fully mixed each timestep.
 		incomingMassNow := (upstreamMass[i] + lateralMass[i] + reachLocalMass[i]) * durationInSeconds
 		outflowRate := outflow[i]
 		outflowNow := outflowRate * durationInSeconds
@@ -139,12 +120,7 @@ func instreamFineSediment(upstreamMass, lateralMass, reachLocalMass, reachVolume
 		channelStoreFine += netStreamDepositionFineSed
 		totalDailyConstituentMass -= netStreamDepositionFineSed
 
-		// //Stop division by zero
-		// if combinedConstituentStorageBeforeDeposition > 0 {
-		// 	//If this is negative, then we've picked up material
-		// 	//proportionDepositedBed = (fineDailyDeposited - fineDailyReMobilised) / combinedConstituentStorageBeforeDeposition;
-		// 	proportionDepositedBed = netStreamDepositionFineSed / combinedConstituentStorageBeforeDeposition
-		// }
+		// Remaining mass is apportioned to outflow and storage by concentration.
 		outflowLoad := 0.0
 
 		if totalVolume > 0 {
@@ -152,10 +128,9 @@ func instreamFineSediment(upstreamMass, lateralMass, reachLocalMass, reachVolume
 			totalStoredMass = concentration * reachVolumeNow
 			outflowLoad = concentration * outflowRate
 		} else {
-			totalStoredMass = 0.0 // totalDailyConstituentMass
+			totalStoredMass = 0.0 // No water: remaining mass is discarded, not carried in storage.
 		}
 
-		//this gets apportioned to outflow & storage by concentration in StorageRoutingConstituentProvider.ProcessLumped
 		loadDownstream[i] = outflowLoad
 		loadToFloodplain[i] = floodPlainDepositionFine_Kg_per_Day / durationInSeconds
 		floodplainDepositionFraction[i] = proportionDepositedFloodplain
@@ -194,48 +169,20 @@ func floodPlainDepositionEmperical(outflow, totalDailyConstituentMass,
 	return FloodPlainDepositionFine_Kg_per_Day
 }
 
-// func floodPlainDepositionPhysical() {
-// 	if (TotalAddedVolume / timeStepInSeconds) > BankFullFlow {
-// 		conc_kg_per_m3 = TotalDailyLoadFine_Kg_per_DayOut / totalVolumeofWaterInLink_m3_per_day
-// 		VolumeSliceM3 = FloodPlainArea_M2 * 0.0864 //fineSedSettVelocity*conv.seconds_in_one_day;
-// 		masstoremoveKg = VolumeSliceM3 * conc_kg_per_m3
-// 		FloodPlainDepositionFine_Kg_per_Day = masstoremoveKg
-// 	} else {
-// 		FloodPlainDepositionFine_Kg_per_Day = 0
-// 	}
-
-// 	totalFloodPlainDepositionFineSed += FloodPlainDepositionFine_Kg_per_Day
-
-// 	//Really should try to prevent division by zero here
-// 	divisor = sedBulkDensity * units.TONNES_TO_KG * FloodPlainArea_M2
-
-// 	if divisor > 0 {
-// 		totalFloodplainDepositionFineDepth_M += FloodPlainDepositionFine_Kg_per_Day / divisor
-// 	}
-
-// }
-
-// /<summary>
-// /This is the long term channel storage component. Not to be confused with the much more transient Flow Routing Storage
-// /<//summary>
+// inChannelStorage returns the net deposition to the long term channel store (negative for
+// remobilisation), in kg. Not to be confused with the much more transient storage in flow routing.
 func inChannelStorage(outflow, totalVolume, totalDailyConstituentMass, initialChannelStore,
 	linkWidth, linkSlope, manningsN,
 	fineSedSettVelocity, fineSedReMobVelocity, maxStorage float64) float64 {
 
-	// fineDailyReMobilised := 0.0
-	// fineDailyDeposited := 0.0
-
-	// DoStorage := true
-	// if !DoStorage || (totalVolume <= 0) {
 	if totalVolume <= 0 {
 		return 0.0
 	}
 
-	// thisSegChannelFootprint := linkArea
-	// subStreamsFootprintArea := 0.0 // TODO
-
-	//Will be 1 for sub-cats with no sub-streams
-	propTotalStreamFootprint := 1.0 //thisSegChannelFootprint / (subStreamsFootprintArea + linkArea)
+	// Sub-streams are not modelled, so this segment has the whole stream footprint.
+	// (In Source this is thisSegChannelFootprint / (subStreamsFootprintArea + linkArea),
+	// which is 1 for subcatchments with no sub-streams.)
+	propTotalStreamFootprint := 1.0
 
 	loadInStreamBeforeDep_tons := totalDailyConstituentMass * units.KG_TO_TONNES
 	loadInThisSegBeforeDep_tons := propTotalStreamFootprint * loadInStreamBeforeDep_tons
@@ -253,11 +200,10 @@ func inChannelStorage(outflow, totalVolume, totalDailyConstituentMass, initialCh
 		//Threshold of dep less than our load, so must be some deposition (and therefore no remobilisation)
 		//Can only deposit as much as we have room for (thus checking how much 'room' is left)
 
-		//Must do the daily deposition like this, adjusting TotalDailyLoadFine_Kg_per_DayOut later,
-		//otherwise we get tiny rounding errors that can result in negative ConstituentStorage
-		//Which compound through the system
-
-		//the amount deposited actually is dependent on ConstituentStorage, not the ConstituentStorage + ChannelStorage....
+		// Deposition is the water-column load above transport capacity (the channel store doesn't
+		// count), limited by the room left in the store. It is returned as an amount for the caller
+		// to subtract, rather than recomputing the remaining load here, which avoids rounding errors
+		// that could make the stored mass negative.
 		availDepFromStorage := (loadInThisSegBeforeDep_tons - STC_Dep_t) * units.TONNES_TO_KG
 
 		return math.Min(availDepFromStorage, maxStorage-(propTotalStreamFootprint*initialChannelStore))

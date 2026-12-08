@@ -1,7 +1,5 @@
 package routing
 
-//	"fmt"
-
 /*OW-SPEC
 Muskingum:
   symbol: Mk

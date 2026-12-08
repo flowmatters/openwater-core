@@ -1,7 +1,5 @@
 package routing
 
-//	"fmt"
-
 const MINIMUM_VOLUME = 1e-2
 
 /*OW-SPEC

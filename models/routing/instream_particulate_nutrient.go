@@ -40,12 +40,8 @@ InstreamParticulateNutrient:
 		sediment transport
 */
 
-// Ideally we'd separate out parameters from flags.
-
-// Can I parameterise this WITHOUT the boolean DoDecay?
-// Is the theLinkIsLumpedFlowRouting necessary??? assumed if we are using this model?
-// Can we take out the point source logic?
-
+// Port of SedNet_InStream_ParticulateNut_Model.runTimeStep. Floodplain and channel deposition
+// follow the fractions computed by the fine sediment model (InstreamFineSediment).
 func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reachVolume, outflow,
 	streamBankErosion, lateralSediment, floodplainDepositionFraction, channelDepositionFraction []float64,
 	initialInstreamStoredMass, initialChannelStoredMass float64,
@@ -60,11 +56,12 @@ func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reac
 		incomingUpstream := incomingMassUpstream[i] * durationInSeconds
 		incomingLateral := incomingMassLateral[i] * durationInSeconds
 
-		totalDailyConstsituentMass := instreamStoredMass + incomingUpstream + incomingLateral // + AdditionalInflowMass
+		totalDailyConstsituentMass := instreamStoredMass + incomingUpstream + incomingLateral
 
-		//Do some adjustments to try to overcome the issue where FUs might've provided a Nutrient load (DWC?) but ont a sediment load
-		//This ultimately makes very little difference
-		totalDailyConstsituentMassForDepositionProcesses := instreamStoredMass + incomingUpstream /*+ AdditionalInflowMass*/
+		// Only include the lateral nutrient load in the mass subject to deposition when there is also
+		// a lateral sediment load. This covers FUs that provide a nutrient load (eg DWC) but no
+		// sediment load. It makes very little difference overall.
+		totalDailyConstsituentMassForDepositionProcesses := instreamStoredMass + incomingUpstream
 		if lateralSediment[i] > 0.0 {
 			totalDailyConstsituentMassForDepositionProcesses += incomingLateral
 		}
@@ -85,11 +82,10 @@ func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reac
 		nutrientDailyDepositedFloodPlain := fpDepositionFraction * totalDailyConstsituentMassForDepositionProcesses
 		loadToFloodplain[i] = nutrientDailyDepositedFloodPlain / durationInSeconds
 
-		//Intentionally haven't adjusted ConstituentStorage to remove the floodplain deposited material
-		//as the proportion of channel storage in fine sediment model is also relevant to pre-floodplain total.
+		// Floodplain deposition is intentionally not removed before applying the channel deposition
+		// fraction, as the fine sediment model's channel fraction is also relative to the pre-floodplain total.
 
 		//Deposition/remobilisation in stream bed (negative value is remobilisation)
-		//double bedDeposit = SedMod.proportionDepositedBed * totalDailyConstsituentMass;
 		//Potentially the sed model could have re-mobilised with 'zero' existing constituent mass...
 		//But there's not much we can do about that
 		bedDepositSignal := channelDepositionFraction[i]
@@ -100,15 +96,11 @@ func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reac
 				totalDailyConstsituentMassForDepositionProcesses-nutrientDailyDepositedFloodPlain)
 			channelStoredMass += bedExchange
 		} else {
-			// resuspension := - bedDepositFraction * channelStoredMass // Signal is a fraction of stored sediment
-			// resuspension := - bedDepositSignal * particulateNutrientConcentration // Signal is a kg/s of sediment remobilised
+			// A negative signal remobilises that fraction of the working mass.
+			// TODO: remobilisation isn't limited by channelStoredMass, which can go negative.
 			resuspension := -bedDepositSignal * totalDailyConstsituentMassForDepositionProcesses
 			channelStoredMass -= resuspension
 			bedExchange = -resuspension
-			// } else {
-			// 	//Remobilisation
-			// 	nutrientDailyRemobilisedBed = bedDeposit * -1.0 //This will make remobilisation a positive number
-			// 	nutrientDailyDepositedBed = 0.0
 		}
 
 		netLoss := nutrientDailyDepositedFloodPlain + bedExchange
@@ -121,7 +113,7 @@ func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reac
 
 		workingVol := outflowV + storedV
 		if workingVol < MINIMUM_VOLUME {
-			instreamStoredMass = 0.0 // workingMass
+			instreamStoredMass = 0.0 // No water: remaining mass is discarded, not carried in storage.
 			loadDownstream[i] = 0.0
 			continue
 		}
@@ -137,14 +129,3 @@ func instreamParticulateNutrient(incomingMassUpstream, incomingMassLateral, reac
 
 	return
 }
-
-/* From sediment model
-
-* SoilPercentFine (param)
-
-* CatchmentInflowMass (? from generation models?)
-* BankErosionTotal_kg_per_Day (bank erosion model)
-* proportionDepositedFloodplain (existing)
-* proportionDepositedBed (not existing?)
-
- */

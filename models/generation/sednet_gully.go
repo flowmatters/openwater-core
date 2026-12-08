@@ -48,6 +48,8 @@ DynamicSednetGully:
 
 type gullyExportFn func(float64, float64, float64, float64, float64, float64, float64, float64, float64, float64) (float64, float64)
 
+// sednetGully is a port of SedNet_Gully_Model.runTimeStep from the Dynamic SedNet
+// plugin. calc computes the daily fine and coarse loads (kg) for each gully model type.
 func sednetGully(quickflow, year, annualRunoff_ts, annualLoad_ts []float64,
 	yearDisturbance, gullyEndYear, area, averageGullyActivityFactor,
 	annualAverageSedimentSupply, percentFine,
@@ -74,7 +76,7 @@ func sednetGully(quickflow, year, annualRunoff_ts, annualLoad_ts []float64,
 			activityFactor = averageGullyActivityFactor
 		}
 
-		const MIN_RUNOFF_THRESHOLD = 1e-8 // m3/s — below Source's minimum non-zero quickflow
+		const MIN_RUNOFF_THRESHOLD = 1e-8                           // m3/s — below Source's minimum non-zero quickflow
 		if runoffRate < MIN_RUNOFF_THRESHOLD || annualRunoff == 0 { //|| annualAverageSedimentSupply == 0 {
 			fineLoad[day] = 0
 			coarseLoad[day] = 0
@@ -107,24 +109,22 @@ func sednetGullyOrig(quickflow, year, annualRunoff, annualLoad []float64,
 		sdrFine, sdrCoarse, timestepInSeconds, fineLoad, coarseLoad, generatedFine, generatedCoarse, gullyLoadOrig)
 }
 
+// gullyLoadOrig is the original (non-DERM) branch of SedNet_Gully_Model.runTimeStep.
 func gullyLoadOrig(dailyRunoff, annualRunoff, area, propFine, activityFactor, managementPracticeFactor, annualLoad, annualSupply,
 	longTermRunoffFactor, dailyRunoffPowerfactor float64) (float64, float64) {
-	//Scott's simplified factor to break annual load into daily
+	// Scott's simplified factor to break the annual load into daily loads
 	annualToDailyAdjustmentFactor := 1 / 365.25
 
-	thisYearsSedimentSupply := annualSupply // math.Max(annualSupply, annualLoad)
+	thisYearsSedimentSupply := annualSupply
 
 	dailyRunoffFactor := 1.0
-	//Stop NaN's on models that don't have the required longterm flow analysis
+	// Avoid NaNs in models that lack the long-term flow analysis
 	if longTermRunoffFactor > 0 {
 		if dailyRunoffPowerfactor <= 0 {
 			dailyRunoffPowerfactor = 1
 		}
 
-		//Swap these over if reverting to Scott's power-based event-to-annual adjustment
-
-		//Scott's complex version with stuffed raised to to a power
-		//all cumecs
+		// Scott's power-based event-to-annual adjustment. Flows are in m^3/s.
 		dailyRunoffFactor = math.Pow(dailyRunoff, dailyRunoffPowerfactor) / longTermRunoffFactor
 	}
 

@@ -53,12 +53,8 @@ func climateVariables(dryBulb, humidity []float64,
 	}
 }
 
-// -----------------------------------------------------------------------------
-// Calculate vapor pressure at saturation given dry bulb temp
-// where  Temperature = °C
-// Result = kPa
-//
-// VaporPressure_GoffGratch
+// calcVaporPressure returns the saturation vapour pressure (kPa) at the given
+// dry bulb temperature (°C), using the Goff-Gratch equation.
 func calcVaporPressure(temperature float64) float64 {
 	const a1 = -7.90298
 	const a2 = 5.02808
@@ -90,6 +86,9 @@ func calcVaporPressure(temperature float64) float64 {
 	return 101.325 * math.Pow(10, (p1+p2+p3+p4))
 }
 
+// calcDewPoint returns the dew point (°C) for the given dry bulb temperature (°C)
+// and relative humidity (%). It inverts the ASCE standardised (Tetens-form)
+// saturation vapour pressure equation rather than Goff-Gratch.
 func calcDewPoint(temperature, humidity float64) float64 {
 	var ea float64
 
@@ -104,40 +103,20 @@ func calcDewPoint(temperature, humidity float64) float64 {
 	return math.NaN()
 }
 
-// // Calculate saturation vapor pressure given dry bulb temperature
-// func calcVaporPressure(temperature float64) float64 {
-// 	{
-// 		if temperature < -20 {
-// 			return math.NaN()
-// 		}
-
-// 		// this is the ASCE standardized equation
-// 		return 0.6108 * math.Exp(17.27*temperature/(temperature+237.3))
-// 	}
-// }
-
 // Estimate barometric pressure (kPa) given elevation (m)
 func barometricPressure(elevation float64) float64 {
 	return 101.3 * math.Pow((293-0.0065*elevation)/293, 5.26)
 }
 
-// -----------------------------------------------------------------------------
-// General Humidity Ratio calculation given vapour pressure and atmospheric pressure
-//
-// where  VaporPressure and AtmPressure are the same units
-// HumidityRatio is unitless (e.g. grams/gram, lb/lb)
+// calcHumidityRatio returns the humidity ratio (unitless, e.g. g/g) given vapour
+// pressure and atmospheric pressure in the same units.
 func calcHumidityRatio(vaporPressure, atmPressure float64) float64 {
 	return 0.62198 * vaporPressure / (atmPressure - vaporPressure)
 }
 
-// -----------------------------------------------------------------------------
-// Calculate Actual Humidity Ratio given dry bulb temp, relative humidity, and
-// Atmospheric Pressure
-//
-// where  TDryBulb = °C
-// HumidityPC = % relative humidity (0 < HumidityPC <= 100)
-// AtmPressure = kPA (e.g. 100)
-// HumidityRatio = ratio (grams/gram, lb/lb, etc.)
+// calcHumidityRatioActual returns the actual humidity ratio (g/g) given dry bulb
+// temperature (°C), relative humidity (%, 0 < humidityPC <= 100) and
+// atmospheric pressure (kPa, around 100).
 func calcHumidityRatioActual(tDryBulb, humidityPC, atmPressure float64) float64 {
 	var vp_sat float64
 	vp_sat = calcVaporPressure(tDryBulb)             // saturated vapor pressure
@@ -146,31 +125,20 @@ func calcHumidityRatioActual(tDryBulb, humidityPC, atmPressure float64) float64 
 	return result
 }
 
-// -----------------------------------------------------------------------------
-// Calculate Enthalpy given dry bulb temp and humidity ratio
-//
-// where  TDryBulb = °C
-// HumidityRatio = grams/gram (lb/lb, etc.)
-// Result = Joules/gram
+// calcEnthalpy returns enthalpy (J/g) given dry bulb temperature (°C) and
+// humidity ratio (g/g).
 func calcEnthalpy(tDryBulb, humidityRatio float64) float64 {
 	return 1.006*tDryBulb + (1.84*tDryBulb+2501)*humidityRatio
 }
 
-// -----------------------------------------------------------------------------
-// Wet bulb temperature as a func of dry bulb temperature, dew point,
-// enthalpy and atmospheric pressure
-// http://hvac-talk.com/vbb/archive/index.php/t-73144.html
-// contributor = osiyo: Bob G - Osiyo53@yahoo.com
-// where  TDryBulb = °C
-// TDewPoint = °C
-// Enthalpy = Joules/gram
-// AtmPress = kPa (around 100)
+// calcWetBulb returns the wet bulb temperature (°C), found by bisection from dry
+// bulb temperature (°C), dew point (°C), enthalpy (J/g) and atmospheric
+// pressure (kPa, around 100).
+//
+// Adapted from http://hvac-talk.com/vbb/archive/index.php/t-73144.html
+// (contributor osiyo: Bob G - Osiyo53@yahoo.com).
 func calcWetBulb(tDryBulb, tDewPoint, hEnthalpy, pAtmosphere float64) float64 {
 	var rtb, dx, xmid, psat, wstar, fmid float64
-	// -----------------------------------------------------------------------------
-	// Computes wet-bulb temperature iteratively from dry bulb, dew point
-	// enthalpy and atm pressure using Bisection method.
-	//
 	const acc = 0.0001 // required accuracy
 	rtb = tDewPoint    // initial guess
 	dx = tDryBulb - tDewPoint
